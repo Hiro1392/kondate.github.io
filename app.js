@@ -366,15 +366,14 @@ function openPantrySelectionDialog(recipe) {
 
     const amount = document.createElement("span");
     amount.className = "pantry-choice-amount";
-    amount.textContent = item.amount || "必要量";
+    amount.textContent = `${item.category || "その他"} · ${item.amount || "必要量"}`;
 
     label.append(checkbox, name, amount);
     pantryIngredientChoices.appendChild(label);
   });
 
   if (!selectableIngredients.length) {
-    pantryIngredientChoices.innerHTML =
-      '<div class="empty-state">確認が必要な食材はありません。調味料は買い物リストから自動で除外されます。</div>';
+    pantryIngredientChoices.innerHTML = '<div class="empty-state">確認できる食材・調味料がありません。</div>';
   }
 
   if (typeof pantryDialog.showModal === "function") {
@@ -823,7 +822,6 @@ function getMissingIngredients(recipe, pantry) {
 function getSelectableRecipeIngredients(recipe) {
   const seen = new Set();
   return recipe.ingredients.filter((item) => {
-    if (item.category === seasoningCategory) return false;
     const key = ingredientIdentity(item.name);
     if (seen.has(key)) return false;
     seen.add(key);

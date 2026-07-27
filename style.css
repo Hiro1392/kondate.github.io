@@ -595,7 +595,17 @@ textarea:focus {
   }
 }
 
+@media (min-width: 821px) {
+  .app-shell {
+    padding-right: 78px;
+  }
+}
+
 @media (max-width: 820px) {
+  body {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
   .app-header,
   .recipe-topline {
     align-items: stretch;
@@ -652,19 +662,29 @@ textarea:focus {
   }
 
   .quick-nav {
-    right: 0 !important;
+    right: 10px !important;
+    left: 10px;
     top: auto;
-    bottom: 72px !important;
-    bottom: calc(72px + env(safe-area-inset-bottom, 0px)) !important;
-    gap: 7px;
+    bottom: 8px !important;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid rgba(169, 68, 43, 0.14);
+    border-radius: 8px;
+    background: rgba(255, 250, 244, 0.88);
+    box-shadow: 0 8px 24px rgba(113, 79, 46, 0.18);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
     transform: none;
   }
 
   .quick-nav a {
-    min-width: 54px;
+    min-width: 0;
     min-height: 48px;
-    border-right: 0;
-    background: rgba(255, 250, 244, 0.5);
+    border-radius: 6px;
+    background: rgba(255, 250, 244, 0.74);
+    box-shadow: none;
     font-size: 11px;
   }
 }
