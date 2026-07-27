@@ -1,5 +1,6 @@
 const SHOPPING_DATA_VERSION = "pantry-checklist-and-recipe-sharing-v4";
 const PANTRY_DATA_VERSION = "empty-pantry-with-recipe-checklist-v1";
+const STORAGE_PREFIX = "kondate:v1:";
 
 const defaultIngredients = [
   { name: "豚こまぎれ肉", category: "肉", aliases: ["豚こま", "豚こま切れ肉"] },
@@ -66,6 +67,14 @@ const defaultPantry = [];
 const categories = ["肉", "魚", "野菜", "卵・豆腐"];
 const shoppingCategoryOrder = ["肉", "魚", "野菜", "卵・豆腐", "その他"];
 const seasoningCategory = "調味料";
+const textLimits = {
+  shoppingItem: 120,
+  shoppingAmount: 60,
+  recipeName: 120,
+  servings: 40,
+  book: 160,
+  memo: 2000,
+};
 
 let recipes = [];
 let selectedCategory = "";
@@ -75,17 +84,17 @@ let pendingRecipeId = "";
 let shoppingItems = loadJson("shoppingItems", []);
 let selectedShoppingRecipes = loadJson("selectedShoppingRecipes", []);
 
-if (localStorage.getItem("shoppingDataVersion") !== SHOPPING_DATA_VERSION) {
+if (getStorageItem("shoppingDataVersion") !== SHOPPING_DATA_VERSION) {
   shoppingItems = [];
   selectedShoppingRecipes = [];
   saveJson("shoppingItems", shoppingItems);
   saveJson("selectedShoppingRecipes", selectedShoppingRecipes);
-  localStorage.setItem("shoppingDataVersion", SHOPPING_DATA_VERSION);
+  setStorageItem("shoppingDataVersion", SHOPPING_DATA_VERSION);
 }
 
-if (localStorage.getItem("pantryDataVersion") !== PANTRY_DATA_VERSION) {
+if (getStorageItem("pantryDataVersion") !== PANTRY_DATA_VERSION) {
   saveJson("pantry", defaultPantry);
-  localStorage.setItem("pantryDataVersion", PANTRY_DATA_VERSION);
+  setStorageItem("pantryDataVersion", PANTRY_DATA_VERSION);
 }
 
 const recipeCount = document.querySelector("#recipeCount");
@@ -122,7 +131,7 @@ document.querySelector("#clearShopping").addEventListener("click", () => {
   selectedShoppingRecipes = [];
   saveJson("shoppingItems", shoppingItems);
   saveJson("selectedShoppingRecipes", selectedShoppingRecipes);
-  localStorage.setItem("shoppingDataVersion", SHOPPING_DATA_VERSION);
+  setStorageItem("shoppingDataVersion", SHOPPING_DATA_VERSION);
   renderRecipes();
   renderShoppingList();
 });
@@ -158,8 +167,8 @@ pantrySelectionForm.addEventListener("submit", (event) => {
 shoppingForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const form = new FormData(shoppingForm);
-  const itemName = String(form.get("item")).trim();
-  const amount = String(form.get("amount")).trim() || "必要量";
+  const itemName = limitText(form.get("item"), textLimits.shoppingItem);
+  const amount = limitText(form.get("amount"), textLimits.shoppingAmount) || "必要量";
   if (!itemName) return;
 
   addManualShoppingItem(itemName, amount);
@@ -175,7 +184,7 @@ recipeForm.addEventListener("submit", (event) => {
   const seasonings = splitWords(form.get("seasonings"));
   const recipe = {
     id: `recipe_${Date.now()}`,
-    name: String(form.get("name")).trim(),
+    name: limitText(form.get("name"), textLimits.recipeName),
     mainIngredients: main,
     ingredients: [
       ...main.map((name) => ({ name, amount: "", category: guessCategory(name) })),
@@ -183,11 +192,11 @@ recipeForm.addEventListener("submit", (event) => {
       ...seasonings.map((name) => ({ name, amount: "", category: guessCategory(name) })),
     ],
     tags: splitWords(form.get("tags")),
-    time: Number(form.get("time")) || 0,
-    servings: String(form.get("servings")).trim(),
-    book: String(form.get("book")).trim(),
-    page: Number(form.get("page")) || "",
-    memo: String(form.get("memo")).trim(),
+    time: boundedNumber(form.get("time"), 1, 1440),
+    servings: limitText(form.get("servings"), textLimits.servings),
+    book: limitText(form.get("book"), textLimits.book),
+    page: boundedNumber(form.get("page"), 1, 99999) || "",
+    memo: limitText(form.get("memo"), textLimits.memo),
   };
 
   recipes = [recipe, ...recipes];
@@ -204,15 +213,15 @@ async function init() {
     const response = await fetch("recipes.json", { cache: "no-store" });
     if (!response.ok) throw new Error(`recipes.json ${response.status}`);
     const data = await response.json();
-    const currentVersion = localStorage.getItem("recipeDataVersion");
+    const currentVersion = getStorageItem("recipeDataVersion");
     if (currentVersion !== data.version) {
       saveJson("recipes", data.recipes);
-      localStorage.setItem("recipeDataVersion", data.version);
+      setStorageItem("recipeDataVersion", data.version);
       shoppingItems = [];
       selectedShoppingRecipes = [];
       saveJson("shoppingItems", shoppingItems);
       saveJson("selectedShoppingRecipes", selectedShoppingRecipes);
-      localStorage.setItem("shoppingDataVersion", SHOPPING_DATA_VERSION);
+      setStorageItem("shoppingDataVersion", SHOPPING_DATA_VERSION);
     }
     recipes = loadJson("recipes", data.recipes);
   } catch (error) {
@@ -323,9 +332,9 @@ function renderRecipes() {
         <span class="missing-badge${missing.length ? "" : " none"}">${missingText}</span>
       </div>
       <div class="recipe-meta">
-        ${recipe.time ? `<span>${recipe.time}分</span>` : ""}
+        ${recipe.time ? `<span>${escapeHtml(recipe.time)}分</span>` : ""}
         ${recipe.servings ? `<span>${escapeHtml(recipe.servings)}</span>` : ""}
-        ${recipe.book ? `<span>${escapeHtml(recipe.book)}${recipe.page ? ` p.${recipe.page}` : ""}</span>` : ""}
+        ${recipe.book ? `<span>${escapeHtml(recipe.book)}${recipe.page ? ` p.${escapeHtml(recipe.page)}` : ""}</span>` : ""}
       </div>
       <div class="ingredient-line">必要食材: ${recipe.ingredients.map((item) => escapeHtml(item.name)).join("、")}</div>
       <div class="ingredient-line">足りない食材: ${escapeHtml(missingNames)}</div>
@@ -856,9 +865,21 @@ function ingredientIdentity(value) {
 
 function splitWords(value) {
   return String(value || "")
+    .slice(0, 2000)
     .split(/[、,\n]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
+    .map((item) => item.trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 100);
+}
+
+function limitText(value, maxLength) {
+  return String(value || "").trim().slice(0, maxLength);
+}
+
+function boundedNumber(value, min, max) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < min) return 0;
+  return Math.min(Math.trunc(number), max);
 }
 
 function guessCategory(name) {
@@ -890,14 +911,55 @@ function normalize(value) {
 
 function loadJson(key, fallback) {
   try {
-    return JSON.parse(localStorage.getItem(key)) || fallback;
+    const storedValue = getStorageItem(key);
+    if (!storedValue) return Array.isArray(fallback) ? [...fallback] : fallback;
+
+    const parsedValue = JSON.parse(storedValue);
+    if (Array.isArray(fallback) && !Array.isArray(parsedValue)) return [...fallback];
+    return parsedValue ?? fallback;
   } catch {
-    return fallback;
+    return Array.isArray(fallback) ? [...fallback] : fallback;
   }
 }
 
 function saveJson(key, value) {
-  localStorage.setItem(key, JSON.stringify(value));
+  try {
+    return setStorageItem(key, JSON.stringify(value));
+  } catch (error) {
+    console.warn(`保存データをJSONへ変換できませんでした: ${key}`, error);
+    return false;
+  }
+}
+
+function getStorageItem(key) {
+  try {
+    const scopedKey = `${STORAGE_PREFIX}${key}`;
+    const scopedValue = localStorage.getItem(scopedKey);
+    if (scopedValue !== null) return scopedValue;
+
+    const legacyValue = localStorage.getItem(key);
+    if (legacyValue !== null) {
+      try {
+        localStorage.setItem(scopedKey, legacyValue);
+      } catch {
+        return legacyValue;
+      }
+    }
+    return legacyValue;
+  } catch (error) {
+    console.warn(`保存データを読み込めませんでした: ${key}`, error);
+    return null;
+  }
+}
+
+function setStorageItem(key, value) {
+  try {
+    localStorage.setItem(`${STORAGE_PREFIX}${key}`, value);
+    return true;
+  } catch (error) {
+    console.warn(`保存データを書き込めませんでした: ${key}`, error);
+    return false;
+  }
 }
 
 function escapeHtml(value) {

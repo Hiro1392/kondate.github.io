@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'self'"
+    />
+    <meta name="referrer" content="no-referrer" />
     <title>食材から作る献立メモ</title>
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -42,6 +47,7 @@
           type="search"
           placeholder="例: 鶏むね肉、鮭、キャベツ"
           autocomplete="off"
+          maxlength="100"
         />
 
         <div class="category-tabs" id="categoryTabs" aria-label="食材カテゴリ"></div>
@@ -53,6 +59,7 @@
             id="pantryInput"
             rows="3"
             placeholder="レシピを選ぶと、チェックした食材がここに入ります"
+            maxlength="4000"
           ></textarea>
           <p>レシピ追加時に「家にあるもの」を選べます。ここにあるものと調味料は買い物リストから外します。</p>
         </div>
@@ -83,11 +90,24 @@
         <form id="shoppingForm" class="shopping-form">
           <label>
             買い物を追加
-            <input class="text-input" name="item" placeholder="例: トイレットペーパー" autocomplete="off" />
+            <input
+              class="text-input"
+              name="item"
+              placeholder="例: トイレットペーパー"
+              autocomplete="off"
+              required
+              maxlength="120"
+            />
           </label>
           <label>
             量
-            <input class="text-input" name="amount" placeholder="例: 1個、2袋" autocomplete="off" />
+            <input
+              class="text-input"
+              name="amount"
+              placeholder="例: 1個、2袋"
+              autocomplete="off"
+              maxlength="60"
+            />
           </label>
           <button class="primary-button" type="submit">追加</button>
         </form>
@@ -107,50 +127,55 @@
           <div class="form-row">
             <label>
               レシピ名
-              <input class="text-input" name="name" required placeholder="豚こま生姜焼き" />
+              <input class="text-input" name="name" required maxlength="120" placeholder="豚こま生姜焼き" />
             </label>
             <label>
               メイン食材
-              <input class="text-input" name="main" required placeholder="豚こま肉" />
+              <input class="text-input" name="main" required maxlength="500" placeholder="豚こま肉" />
             </label>
           </div>
           <div class="form-row">
             <label>
               サブ食材
-              <input class="text-input" name="subs" placeholder="玉ねぎ、キャベツ" />
+              <input class="text-input" name="subs" maxlength="1000" placeholder="玉ねぎ、キャベツ" />
             </label>
             <label>
               調味料
-              <input class="text-input" name="seasonings" placeholder="醤油、みりん、酒、生姜" />
+              <input
+                class="text-input"
+                name="seasonings"
+                maxlength="1000"
+                placeholder="醤油、みりん、酒、生姜"
+              />
             </label>
           </div>
           <div class="form-row compact">
             <label>
               人数
-              <input class="text-input" name="servings" placeholder="2人前" />
+              <input class="text-input" name="servings" maxlength="40" placeholder="2人前" />
             </label>
             <label>
               調理時間
-              <input class="text-input" name="time" type="number" min="1" placeholder="15" />
+              <input class="text-input" name="time" type="number" min="1" max="1440" placeholder="15" />
             </label>
             <label>
               ページ
-              <input class="text-input" name="page" type="number" min="1" placeholder="42" />
+              <input class="text-input" name="page" type="number" min="1" max="99999" placeholder="42" />
             </label>
           </div>
           <div class="form-row">
             <label>
               参考元
-              <input class="text-input" name="book" placeholder="いつものレシピ本" />
+              <input class="text-input" name="book" maxlength="160" placeholder="いつものレシピ本" />
             </label>
             <label>
               タグ
-              <input class="text-input" name="tags" placeholder="時短、安い、和食" />
+              <input class="text-input" name="tags" maxlength="500" placeholder="時短、安い、和食" />
             </label>
           </div>
           <label>
             メモ
-            <textarea name="memo" rows="3" placeholder="冷凍可、弁当向き"></textarea>
+            <textarea name="memo" rows="3" maxlength="2000" placeholder="冷凍可、弁当向き"></textarea>
           </label>
           <button class="primary-button" type="submit">レシピを追加</button>
         </form>

@@ -465,6 +465,7 @@ textarea:focus {
 
 .pantry-dialog {
   width: min(560px, calc(100% - 24px));
+  max-width: 560px;
   max-height: min(760px, calc(100dvh - 32px));
   overflow: hidden;
   border: 1px solid var(--line);
@@ -519,8 +520,14 @@ textarea:focus {
 
 .pantry-choice-list {
   display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
+  min-height: 0;
   gap: 8px;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
   padding: 4px 18px 16px;
 }
 
@@ -629,6 +636,7 @@ textarea:focus {
 
   .pantry-dialog {
     width: calc(100% - 16px);
+    max-width: calc(100% - 16px);
     max-height: calc(100dvh - 16px);
   }
 
@@ -654,11 +662,23 @@ textarea:focus {
 
   .pantry-choice {
     grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 10px;
+    row-gap: 2px;
+    min-height: 68px;
+    align-content: center;
+  }
+
+  .pantry-choice input {
+    grid-row: 1 / span 2;
   }
 
   .pantry-choice-amount {
     grid-column: 2;
+    grid-row: 2;
+    line-height: 1.35;
     text-align: left;
+    overflow-wrap: anywhere;
   }
 
   .quick-nav {
