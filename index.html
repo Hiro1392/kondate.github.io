@@ -49,8 +49,12 @@
 
         <div class="home-box">
           <label class="field-label" for="pantryInput">家にある食材・調味料</label>
-          <textarea id="pantryInput" rows="4"></textarea>
-          <p>読点・カンマ・改行で区切れます。ここにあるものと調味料は買い物リストから外します。</p>
+          <textarea
+            id="pantryInput"
+            rows="3"
+            placeholder="レシピを選ぶと、チェックした食材がここに入ります"
+          ></textarea>
+          <p>レシピ追加時に「家にあるもの」を選べます。ここにあるものと調味料は買い物リストから外します。</p>
         </div>
       </section>
 
@@ -152,6 +156,28 @@
         </form>
       </section>
     </main>
+
+    <dialog class="pantry-dialog" id="pantryDialog" aria-labelledby="pantryDialogTitle">
+      <form id="pantrySelectionForm">
+        <div class="pantry-dialog-header">
+          <div>
+            <p class="step-label">家にある食材を確認</p>
+            <h2 id="pantryDialogTitle">レシピ名</h2>
+          </div>
+          <button class="dialog-close" id="closePantryDialog" type="button" aria-label="閉じる" title="閉じる">
+            ×
+          </button>
+        </div>
+        <p class="pantry-dialog-help">
+          すでに家にあるものへチェックしてください。チェックした食材は次のレシピでも引き継がれます。
+        </p>
+        <div class="pantry-choice-list" id="pantryIngredientChoices"></div>
+        <div class="dialog-actions">
+          <button class="ghost-button" id="cancelPantrySelection" type="button">キャンセル</button>
+          <button class="primary-button" type="submit">買い物リストに追加</button>
+        </div>
+      </form>
+    </dialog>
 
     <script src="app.js"></script>
   </body>

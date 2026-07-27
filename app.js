@@ -1,4 +1,5 @@
-const SHOPPING_DATA_VERSION = "empty-shopping-list-with-horizontal-manual-form-v3";
+const SHOPPING_DATA_VERSION = "pantry-checklist-and-recipe-sharing-v4";
+const PANTRY_DATA_VERSION = "empty-pantry-with-recipe-checklist-v1";
 
 const defaultIngredients = [
   { name: "豚こまぎれ肉", category: "肉", aliases: ["豚こま", "豚こま切れ肉"] },
@@ -60,24 +61,7 @@ const defaultIngredients = [
   { name: "ヨーグルト(無糖)", category: "その他", aliases: ["ヨーグルト"] },
 ];
 
-const defaultPantry = [
-  "しょうゆ",
-  "酒",
-  "みりん",
-  "砂糖",
-  "塩",
-  "こしょう",
-  "酢",
-  "みそ",
-  "かたくり粉",
-  "ごま油",
-  "オリーブ油",
-  "中濃ソース",
-  "トマトケチャップ",
-  "カレー粉",
-  "はちみつ",
-  "ポン酢しょうゆ",
-];
+const defaultPantry = [];
 
 const categories = ["肉", "魚", "野菜", "卵・豆腐"];
 const shoppingCategoryOrder = ["肉", "魚", "野菜", "卵・豆腐", "その他"];
@@ -87,6 +71,7 @@ let recipes = [];
 let selectedCategory = "";
 let selectedIngredient = "";
 let selectedRecipeId = "";
+let pendingRecipeId = "";
 let shoppingItems = loadJson("shoppingItems", []);
 let selectedShoppingRecipes = loadJson("selectedShoppingRecipes", []);
 
@@ -96,6 +81,11 @@ if (localStorage.getItem("shoppingDataVersion") !== SHOPPING_DATA_VERSION) {
   saveJson("shoppingItems", shoppingItems);
   saveJson("selectedShoppingRecipes", selectedShoppingRecipes);
   localStorage.setItem("shoppingDataVersion", SHOPPING_DATA_VERSION);
+}
+
+if (localStorage.getItem("pantryDataVersion") !== PANTRY_DATA_VERSION) {
+  saveJson("pantry", defaultPantry);
+  localStorage.setItem("pantryDataVersion", PANTRY_DATA_VERSION);
 }
 
 const recipeCount = document.querySelector("#recipeCount");
@@ -110,6 +100,10 @@ const shoppingEmpty = document.querySelector("#shoppingEmpty");
 const shoppingList = document.querySelector("#shoppingList");
 const shoppingForm = document.querySelector("#shoppingForm");
 const recipeForm = document.querySelector("#recipeForm");
+const pantryDialog = document.querySelector("#pantryDialog");
+const pantrySelectionForm = document.querySelector("#pantrySelectionForm");
+const pantryDialogTitle = document.querySelector("#pantryDialogTitle");
+const pantryIngredientChoices = document.querySelector("#pantryIngredientChoices");
 
 pantryInput.value = loadJson("pantry", defaultPantry).join("、");
 
@@ -140,11 +134,26 @@ ingredientSearch.addEventListener("input", () => {
 });
 
 pantryInput.addEventListener("input", () => {
-  saveJson("pantry", getPantryItems());
+  saveJson("pantry", uniqueIngredientNames(getPantryItems()));
+  rebuildShoppingItems();
   renderRecipes();
+  renderShoppingList();
 });
 
 tagFilter.addEventListener("change", renderRecipes);
+
+document.querySelector("#closePantryDialog").addEventListener("click", closePantryDialog);
+document.querySelector("#cancelPantrySelection").addEventListener("click", closePantryDialog);
+
+pantryDialog.addEventListener("close", () => {
+  pendingRecipeId = "";
+  pantryIngredientChoices.innerHTML = "";
+});
+
+pantrySelectionForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  confirmPantrySelection();
+});
 
 shoppingForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -322,113 +331,464 @@ function renderRecipes() {
       <div class="ingredient-line">足りない食材: ${escapeHtml(missingNames)}</div>
       ${recipe.memo ? `<div class="ingredient-line">メモ: ${escapeHtml(recipe.memo)}</div>` : ""}
       <div class="tag-row">${recipe.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}</div>
-      <button class="primary-button" type="button">買い物リストに追加</button>
+      <button class="primary-button" type="button">家にある食材を選んで追加</button>
     `;
     card.querySelector("button").addEventListener("click", () => {
       selectedRecipeId = recipe.id;
-      addRecipeToShoppingList(recipe);
       renderRecipes();
-      renderShoppingList();
+      openPantrySelectionDialog(recipe);
     });
     recipeList.appendChild(card);
   });
 }
 
+function openPantrySelectionDialog(recipe) {
+  pendingRecipeId = recipe.id;
+  pantryDialogTitle.textContent = recipe.name;
+  pantryIngredientChoices.innerHTML = "";
+
+  const pantryKeys = new Set(getPantryItems().map(ingredientIdentity));
+  const selectableIngredients = getSelectableRecipeIngredients(recipe);
+
+  selectableIngredients.forEach((item) => {
+    const label = document.createElement("label");
+    label.className = "pantry-choice";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.name = "pantryIngredient";
+    checkbox.value = item.name;
+    checkbox.checked = pantryKeys.has(ingredientIdentity(item.name));
+
+    const name = document.createElement("span");
+    name.className = "pantry-choice-name";
+    name.textContent = item.name;
+
+    const amount = document.createElement("span");
+    amount.className = "pantry-choice-amount";
+    amount.textContent = item.amount || "必要量";
+
+    label.append(checkbox, name, amount);
+    pantryIngredientChoices.appendChild(label);
+  });
+
+  if (!selectableIngredients.length) {
+    pantryIngredientChoices.innerHTML =
+      '<div class="empty-state">確認が必要な食材はありません。調味料は買い物リストから自動で除外されます。</div>';
+  }
+
+  if (typeof pantryDialog.showModal === "function") {
+    pantryDialog.showModal();
+  } else {
+    pantryDialog.setAttribute("open", "");
+  }
+}
+
+function closePantryDialog() {
+  if (typeof pantryDialog.close === "function" && pantryDialog.open) {
+    pantryDialog.close();
+    return;
+  }
+  pantryDialog.removeAttribute("open");
+  pendingRecipeId = "";
+  pantryIngredientChoices.innerHTML = "";
+}
+
+function confirmPantrySelection() {
+  const recipe = recipes.find((item) => item.id === pendingRecipeId);
+  if (!recipe) {
+    closePantryDialog();
+    return;
+  }
+
+  const selectableIngredients = getSelectableRecipeIngredients(recipe);
+  const affectedKeys = new Set(selectableIngredients.map((item) => ingredientIdentity(item.name)));
+  const pantryItems = getPantryItems().filter((name) => !affectedKeys.has(ingredientIdentity(name)));
+  const checkedIngredients = [...pantryIngredientChoices.querySelectorAll('input[name="pantryIngredient"]:checked')].map(
+    (input) => input.value,
+  );
+  const nextPantry = uniqueIngredientNames([...pantryItems, ...checkedIngredients]);
+
+  pantryInput.value = nextPantry.join("、");
+  saveJson("pantry", nextPantry);
+  addRecipeToShoppingList(recipe);
+  closePantryDialog();
+  renderRecipes();
+  renderShoppingList();
+}
+
 function addRecipeToShoppingList(recipe) {
-  const items = getMissingIngredients(recipe, getPantryItems());
   if (!selectedShoppingRecipes.includes(recipe.name)) {
     selectedShoppingRecipes.push(recipe.name);
   }
-  items.forEach((item) => {
-    const key = `${normalize(item.category)}:${normalize(item.name)}`;
-    const existing = shoppingItems.find((shoppingItem) => shoppingItem.key === key);
-    if (existing) {
-      existing.amounts.push(item.amount || "必要量");
-      existing.recipes.push(recipe.name);
-      return;
-    }
-    shoppingItems.push({
-      key,
-      name: item.name,
-      category: item.category || "その他",
-      amounts: [item.amount || "必要量"],
-      recipes: [recipe.name],
-      checked: false,
+  saveJson("selectedShoppingRecipes", selectedShoppingRecipes);
+  rebuildShoppingItems();
+}
+
+function rebuildShoppingItems() {
+  const previousItems = new Map(shoppingItems.map((item) => [item.key, item]));
+  const nextItems = new Map();
+
+  shoppingItems.forEach((item) => {
+    getShoppingContributions(item)
+      .filter((contribution) => contribution.source === "manual")
+      .forEach((contribution) => {
+        addShoppingContribution(nextItems, item, contribution, previousItems);
+      });
+  });
+
+  selectedShoppingRecipes.forEach((recipeName) => {
+    const recipe = recipes.find((item) => item.name === recipeName);
+    if (!recipe) return;
+
+    const recipeKeys = new Set();
+    getMissingIngredients(recipe, getPantryItems()).forEach((item) => {
+      const key = getShoppingKey(item.category, item.name);
+      if (recipeKeys.has(key)) return;
+      recipeKeys.add(key);
+      addShoppingContribution(
+        nextItems,
+        item,
+        {
+          source: "recipe",
+          recipe: recipe.name,
+          amount: item.amount || "必要量",
+        },
+        previousItems,
+      );
     });
   });
+
+  shoppingItems = [...nextItems.values()];
   saveJson("shoppingItems", shoppingItems);
-  saveJson("selectedShoppingRecipes", selectedShoppingRecipes);
 }
 
 function addManualShoppingItem(name, amount) {
   const category = guessCategory(name);
   const normalizedCategory = category === seasoningCategory ? "その他" : category;
-  const key = `${normalize(normalizedCategory)}:${normalize(name)}`;
+  const key = getShoppingKey(normalizedCategory, name);
   const existing = shoppingItems.find((shoppingItem) => shoppingItem.key === key);
   if (existing) {
-    existing.amounts.push(amount || "必要量");
+    existing.contributions = getShoppingContributions(existing);
+    existing.contributions.push({ source: "manual", amount: amount || "必要量" });
   } else {
     shoppingItems.push({
       key,
       name,
       category: normalizedCategory || "その他",
-      amounts: [amount || "必要量"],
-      recipes: [],
+      contributions: [{ source: "manual", amount: amount || "必要量" }],
       checked: false,
     });
   }
   saveJson("shoppingItems", shoppingItems);
 }
 
+function addShoppingContribution(target, item, contribution, previousItems) {
+  const category = item.category || "その他";
+  const key = getShoppingKey(category, item.name);
+  let shoppingItem = target.get(key);
+
+  if (!shoppingItem) {
+    shoppingItem = {
+      key,
+      name: item.name,
+      category,
+      contributions: [],
+      checked: previousItems.get(key)?.checked || false,
+    };
+    target.set(key, shoppingItem);
+  }
+
+  const isDuplicateRecipe =
+    contribution.source === "recipe" &&
+    shoppingItem.contributions.some(
+      (existing) => existing.source === "recipe" && existing.recipe === contribution.recipe,
+    );
+  if (!isDuplicateRecipe) {
+    shoppingItem.contributions.push(contribution);
+  }
+}
+
+function getShoppingContributions(item) {
+  if (Array.isArray(item.contributions)) return [...item.contributions];
+
+  const amounts = Array.isArray(item.amounts) ? item.amounts : [];
+  const recipeNames = Array.isArray(item.recipes) ? item.recipes : [];
+  if (recipeNames.length) {
+    return recipeNames.map((recipeName, index) => ({
+      source: "recipe",
+      recipe: recipeName,
+      amount: amounts[index] || "必要量",
+    }));
+  }
+  return amounts.map((amount) => ({ source: "manual", amount: amount || "必要量" }));
+}
+
+function getShoppingKey(category, name) {
+  return `${normalize(category || "その他")}:${ingredientIdentity(name)}`;
+}
+
 function renderShoppingList() {
   shoppingList.innerHTML = "";
-  shoppingEmpty.style.display = shoppingItems.length ? "none" : "block";
-  if (!shoppingItems.length) return;
-
-  const grouped = shoppingItems.reduce((result, item) => {
-    const category = item.category || "その他";
-    result[category] = result[category] || [];
-    result[category].push(item);
-    return result;
-  }, {});
-
-  sortCategories(Object.keys(grouped)).forEach((category) => {
-    const group = document.createElement("section");
-    group.className = "shopping-group";
-    group.innerHTML = `<h3>${escapeHtml(category)}</h3>`;
-    grouped[category].forEach((item) => {
-      const row = document.createElement("label");
-      row.className = `shopping-item${item.checked ? " checked" : ""}`;
-      row.innerHTML = `
-        <input type="checkbox" ${item.checked ? "checked" : ""} />
-        <span>${escapeHtml(item.name)}</span>
-        <span class="amount">${escapeHtml(formatAmounts(item.amounts))}</span>
-      `;
-      row.querySelector("input").addEventListener("change", (event) => {
-        item.checked = event.target.checked;
-        row.classList.toggle("checked", item.checked);
-        saveJson("shoppingItems", shoppingItems);
-      });
-      group.appendChild(row);
-    });
-    shoppingList.appendChild(group);
-  });
-
   const recipeNames = getSelectedShoppingRecipeNames();
+  shoppingEmpty.style.display = shoppingItems.length || recipeNames.length ? "none" : "block";
+
+  if (shoppingItems.length) {
+    const grouped = shoppingItems.reduce((result, item) => {
+      const category = item.category || "その他";
+      result[category] = result[category] || [];
+      result[category].push(item);
+      return result;
+    }, {});
+
+    sortCategories(Object.keys(grouped)).forEach((category) => {
+      const group = document.createElement("section");
+      group.className = "shopping-group";
+      group.innerHTML = `<h3>${escapeHtml(category)}</h3>`;
+      grouped[category].forEach((item) => {
+        const row = document.createElement("label");
+        row.className = `shopping-item${item.checked ? " checked" : ""}`;
+        const amounts = getShoppingContributions(item).map((contribution) => contribution.amount);
+        row.innerHTML = `
+          <input type="checkbox" ${item.checked ? "checked" : ""} />
+          <span>${escapeHtml(item.name)}</span>
+          <span class="amount">${escapeHtml(formatAmounts(amounts))}</span>
+        `;
+        row.querySelector("input").addEventListener("change", (event) => {
+          item.checked = event.target.checked;
+          row.classList.toggle("checked", item.checked);
+          saveJson("shoppingItems", shoppingItems);
+        });
+        group.appendChild(row);
+      });
+      shoppingList.appendChild(group);
+    });
+  } else if (recipeNames.length) {
+    const noShoppingNeeded = document.createElement("div");
+    noShoppingNeeded.className = "shopping-empty";
+    noShoppingNeeded.textContent = "家にある食材と調味料で作れます。";
+    shoppingList.appendChild(noShoppingNeeded);
+  }
+
   if (recipeNames.length) {
     const selectedRecipes = document.createElement("section");
     selectedRecipes.className = "selected-recipes";
     selectedRecipes.innerHTML = `
-      <h3>選んだレシピ</h3>
+      <div class="selected-recipes-heading">
+        <h3>選んだレシピ</h3>
+        <button class="ghost-button share-button" type="button">共有</button>
+      </div>
       <ul>${recipeNames.map((name) => `<li>${escapeHtml(name)}</li>`).join("")}</ul>
+      <p class="share-status" aria-live="polite"></p>
     `;
+    const shareStatus = selectedRecipes.querySelector(".share-status");
+    selectedRecipes.querySelector(".share-button").addEventListener("click", () => {
+      shareSelectedRecipes(recipeNames, shareStatus);
+    });
     shoppingList.appendChild(selectedRecipes);
   }
 }
 
 function getSelectedShoppingRecipeNames() {
-  const fromItems = shoppingItems.flatMap((item) => item.recipes || []);
-  return [...new Set([...selectedShoppingRecipes, ...fromItems])];
+  return [...new Set(selectedShoppingRecipes)];
+}
+
+async function shareSelectedRecipes(recipeNames, statusElement) {
+  const weekLabel = getCurrentWeekLabel();
+  const shareText = [`今週の献立（${weekLabel}）`, ...recipeNames.map((name, index) => `${index + 1}. ${name}`)].join(
+    "\n",
+  );
+  const canvas = createRecipeShareCanvas(recipeNames, weekLabel);
+  const imageUrl = canvas.toDataURL("image/png");
+  const imageBlob = dataUrlToBlob(imageUrl);
+  const fileName = `kondate-${formatDateForFile(new Date())}.png`;
+  const imageFile =
+    typeof File === "function" ? new File([imageBlob], fileName, { type: "image/png" }) : null;
+
+  try {
+    if (
+      imageFile &&
+      typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [imageFile] })
+    ) {
+      statusElement.textContent = "共有画面を開いています。";
+      await navigator.share({
+        title: "今週の献立",
+        text: shareText,
+        files: [imageFile],
+      });
+      statusElement.textContent = "献立画像を共有しました。";
+      return;
+    }
+
+    if (typeof navigator.share === "function") {
+      statusElement.textContent = "共有画面を開いています。";
+      await navigator.share({
+        title: "今週の献立",
+        text: shareText,
+      });
+      statusElement.textContent = "献立を共有しました。";
+      return;
+    }
+
+    downloadRecipeShareImage(imageUrl, fileName);
+    const copied = await copyShareText(shareText);
+    statusElement.textContent = copied
+      ? "献立画像を保存し、共有用テキストをコピーしました。"
+      : "献立画像を保存しました。";
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      statusElement.textContent = "共有をキャンセルしました。";
+      return;
+    }
+    console.error(error);
+    downloadRecipeShareImage(imageUrl, fileName);
+    statusElement.textContent = "共有画面を開けなかったため、献立画像を保存しました。";
+  }
+}
+
+function createRecipeShareCanvas(recipeNames, weekLabel) {
+  const width = 1080;
+  const horizontalPadding = 80;
+  const contentWidth = width - horizontalPadding * 2;
+  const measuringCanvas = document.createElement("canvas");
+  const measuringContext = measuringCanvas.getContext("2d");
+  measuringContext.font = '700 42px "Yu Gothic", "Hiragino Sans", sans-serif';
+
+  const wrappedRecipeNames = recipeNames.map((name) =>
+    wrapCanvasText(measuringContext, name, contentWidth - 150),
+  );
+  const itemHeights = wrappedRecipeNames.map((lines) => Math.max(104, lines.length * 56 + 40));
+  const listHeight = itemHeights.reduce((total, height) => total + height, 0) + Math.max(0, recipeNames.length - 1) * 18;
+  const height = Math.max(720, 280 + listHeight + 130);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+
+  context.fillStyle = "#fff8ef";
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = "#fbefe0";
+  context.fillRect(0, 0, width, 220);
+
+  context.fillStyle = "#a9442b";
+  context.font = '800 64px "Yu Gothic", "Hiragino Sans", sans-serif';
+  context.fillText("今週の献立", horizontalPadding, 105);
+  context.fillStyle = "#7b6f63";
+  context.font = '600 30px "Yu Gothic", "Hiragino Sans", sans-serif';
+  context.fillText(weekLabel, horizontalPadding, 165);
+
+  let y = 260;
+  wrappedRecipeNames.forEach((lines, index) => {
+    const itemHeight = itemHeights[index];
+    context.fillStyle = "#fffdf8";
+    context.fillRect(horizontalPadding, y, contentWidth, itemHeight);
+    context.strokeStyle = "#eadfce";
+    context.lineWidth = 2;
+    context.strokeRect(horizontalPadding, y, contentWidth, itemHeight);
+
+    context.beginPath();
+    context.arc(horizontalPadding + 54, y + itemHeight / 2, 30, 0, Math.PI * 2);
+    context.fillStyle = "#d96b4a";
+    context.fill();
+    context.fillStyle = "#ffffff";
+    context.font = '800 30px "Segoe UI", sans-serif';
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(String(index + 1), horizontalPadding + 54, y + itemHeight / 2);
+
+    context.fillStyle = "#35281f";
+    context.font = '700 42px "Yu Gothic", "Hiragino Sans", sans-serif';
+    context.textAlign = "left";
+    context.textBaseline = "alphabetic";
+    const firstLineY = y + (itemHeight - lines.length * 56) / 2 + 43;
+    lines.forEach((line, lineIndex) => {
+      context.fillText(line, horizontalPadding + 120, firstLineY + lineIndex * 56);
+    });
+
+    y += itemHeight + 18;
+  });
+
+  context.fillStyle = "#7b6f63";
+  context.font = '500 24px "Yu Gothic", "Hiragino Sans", sans-serif';
+  context.textAlign = "left";
+  context.fillText("食材から作る献立メモ", horizontalPadding, height - 54);
+  return canvas;
+}
+
+function wrapCanvasText(context, text, maxWidth) {
+  const lines = [];
+  let currentLine = "";
+
+  [...String(text)].forEach((character) => {
+    const candidate = currentLine + character;
+    if (currentLine && context.measureText(candidate).width > maxWidth) {
+      lines.push(currentLine);
+      currentLine = character;
+    } else {
+      currentLine = candidate;
+    }
+  });
+
+  if (currentLine) lines.push(currentLine);
+  return lines.length ? lines : [""];
+}
+
+function getCurrentWeekLabel(date = new Date()) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const mondayOffset = (start.getDay() + 6) % 7;
+  start.setDate(start.getDate() - mondayOffset);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+
+  const startText = new Intl.DateTimeFormat("ja-JP", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  }).format(start);
+  const endText = new Intl.DateTimeFormat("ja-JP", {
+    month: "long",
+    day: "numeric",
+  }).format(end);
+  return `${startText} - ${endText}`;
+}
+
+function formatDateForFile(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function dataUrlToBlob(dataUrl) {
+  const [header, encoded] = dataUrl.split(",");
+  const mimeType = header.match(/data:(.*?);base64/)?.[1] || "image/png";
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+function downloadRecipeShareImage(imageUrl, fileName) {
+  const link = document.createElement("a");
+  link.href = imageUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+async function copyShareText(text) {
+  if (!navigator.clipboard?.writeText) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function getAllIngredients() {
@@ -453,15 +813,47 @@ function recipeMatchesIngredient(recipe, query) {
 }
 
 function getMissingIngredients(recipe, pantry) {
-  const pantrySet = new Set(pantry.map(normalize));
+  const pantrySet = new Set(pantry.map(ingredientIdentity));
   return recipe.ingredients.filter((item) => {
     if (item.category === seasoningCategory) return false;
-    return !pantrySet.has(normalize(item.name));
+    return !pantrySet.has(ingredientIdentity(item.name));
+  });
+}
+
+function getSelectableRecipeIngredients(recipe) {
+  const seen = new Set();
+  return recipe.ingredients.filter((item) => {
+    if (item.category === seasoningCategory) return false;
+    const key = ingredientIdentity(item.name);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
 }
 
 function getPantryItems() {
   return splitWords(pantryInput.value);
+}
+
+function uniqueIngredientNames(names) {
+  const seen = new Set();
+  return names.filter((name) => {
+    const key = ingredientIdentity(name);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function ingredientIdentity(value) {
+  const normalizedValue = normalize(value);
+  const exact = defaultIngredients.find((item) => normalize(item.name) === normalizedValue);
+  if (exact) return normalize(exact.name);
+
+  const aliased = defaultIngredients.find((item) =>
+    item.aliases.some((alias) => normalize(alias) === normalizedValue),
+  );
+  return normalize(aliased?.name || value);
 }
 
 function splitWords(value) {
